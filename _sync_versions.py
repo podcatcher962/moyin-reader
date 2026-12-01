@@ -7,8 +7,12 @@
 用法：
     python _sync_versions.py                 # 预演
     python _sync_versions.py --apply         # 写回远端
-    python _sync_versions.py --apply --no-pages
-                                             # APK 还没推到 git 时用：不给 apk 加 pages 镜像
+
+关于 pages 镜像（默认已关闭）：
+    PAGES_APK 这条 `…/moyin-reader/download/MoYinReader.apk` **从来就没有实体文件**
+    —— apk 107 MB，不可能放进 Pages。它一度被当成「主直链」写进发行包 README，
+    结果 2026-11-17 有人从小红书点进来就是 404。
+    现在默认不加；只有 `--with-pages` 显式要求，且必须先 curl -I 确认该 URL 是 200。
 """
 import base64
 import hashlib
@@ -33,6 +37,9 @@ MIRRORS = [
     ('ghnet', 'https://ghproxy.net/https://github.com/%s/releases/download/%s/%s'),
     ('release', 'https://github.com/%s/releases/download/%s/%s'),
 ]
+# 别用这条当直链：Pages 上从来没有这个文件（apk 107 MB 放不进去）。
+# 对外一律给 https://podcatcher962.github.io/moyin-reader/download/ （下载页）
+# 或 https://github.com/podcatcher962/moyin-reader/releases/latest/download/MoYinReader.apk
 PAGES_APK = 'https://podcatcher962.github.io/moyin-reader/download/MoYinReader.apk'
 
 BUILDS = [
@@ -89,7 +96,8 @@ def build_entry(path, os_name, arch, with_pages):
 
 def main():
     apply = '--apply' in sys.argv
-    with_pages = '--no-pages' not in sys.argv
+    # 默认关闭 pages 镜像：那条链在 Pages 上是 404（见文件头说明），要加得显式要求
+    with_pages = '--with-pages' in sys.argv
 
     code, body = curl([API + '/repos/%s/contents/versions.json' % SITE])
     if code != '200':

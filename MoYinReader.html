@@ -156,8 +156,18 @@ html[data-mode] #page p,html[data-mode] #page .rdp{margin:0 0 var(--ps);text-ali
 #page a{color:var(--acc);cursor:pointer;text-decoration:underline}
 #page .rdp{border-left:3px solid transparent;margin-left:-15px;padding-left:12px;border-radius:3px}
 #page .rdp.speaking{background:rgba(74,158,255,.15);border-left-color:var(--acc)}
+/* 朗读逐词跟随：CSS Custom Highlight API，只画 Range 不动 DOM。
+   不动 DOM 是硬要求——划线、批注都是包在正文里的真元素，插 span 会把它们拆坏。
+   老内核不认 ::highlight 就只剩上面那条整段发蓝，不至于出错。 */
+::highlight(spk-word){background-color:rgba(96,160,255,.44);color:inherit}
+html[data-theme="light"] ::highlight(spk-word),
+html[data-theme="sepia"] ::highlight(spk-word),
+html[data-theme="green"] ::highlight(spk-word){background-color:rgba(24,108,196,.30)}
+html[data-theme="black"] ::highlight(spk-word){background-color:rgba(90,169,255,.48)}
 #page .rdp.hit{background:rgba(232,163,61,.28)}
 #chTitle{font-size:1.35em;font-weight:700;margin:0 0 1.1em;padding-bottom:.5em;border-bottom:1px solid var(--line);font-family:var(--ff)}
+/* 章首小字：本章字数 / 大概读多久（可在「排版 · 细节」里关掉） */
+#chMeta{color:var(--paperTx2);font-size:.76em;letter-spacing:.03em;margin:-.75em 0 1.5em;font-family:var(--ff)}
 #chEnd{text-align:center;padding:26px 0 8px;color:var(--paperTx2);font-size:.85em}
 /* 书自带、与顶栏标题重复的那行标题 */
 #page .dupH{display:none}
@@ -323,6 +333,25 @@ html[data-mode] #page{margin:0 auto;padding:34px var(--padx) 70px;
 html[data-mode="page"] #page{padding:24px var(--padx) calc(24px + .9em)}
 @keyframes pgFade{from{opacity:.30}to{opacity:1}}
 html[data-mode="page"] #chEnd{break-inside:avoid}
+/* ---------- 排版细节（1.14.42） ---------- */
+/* 标点挤压：全角标点两侧不再各留半字空白，两端对齐时行内字距不会被硬拉开；
+   中西文之间自动留出一点缝，混排段落不再「贴着走」。老内核不认识这两条属性，
+   直接忽略，排版退回原样，不会出错。 */
+html[data-punctrim="1"] #page{text-spacing-trim:trim-start;text-autospace:normal;line-break:strict}
+/* 孤行 / 寡行：分页后由 JS 给「只带一行过栏」的段落打 rd-keep，整段挪到下一栏，
+   页首不留孤零零一行、页尾不甩出一行。 */
+html[data-mode="page"] #page .rd-keep{break-inside:avoid}
+/* 页脚：翻页模式右下角一行小字「第 3 / 12 页 · 本章剩 4 分钟」 */
+#pgFoot{position:absolute;right:14px;bottom:4px;z-index:6;pointer-events:none;
+  color:var(--paperTx2);font-size:.72em;letter-spacing:.02em;opacity:.75;display:none;
+  font-variant-numeric:tabular-nums;white-space:nowrap}
+html[data-mode="page"][data-pgfoot="1"] #pgFoot{display:block}
+html[data-mode="page"][data-pgfoot="1"] #page{padding-bottom:calc(30px + 1em)}
+/* 排版面板里的「我的字体」：右上角一个小 ×，点掉即卸载 */
+.ffGrid button.myf{position:relative;padding-right:20px}
+.ffGrid button.myf i{position:absolute;right:4px;top:2px;font-style:normal;font-size:.85em;
+  opacity:.45;padding:0 2px;line-height:1.2}
+.ffGrid button.myf i:hover{opacity:1;color:var(--bad)}
 /* ---------- 图片层 PDF（扫描件）：一页一张 canvas ---------- */
 #page .pdfpg{margin:0 auto;max-width:100%;text-align:center}
 #page .pdfpg .pdfc{display:block;width:100%;height:auto;margin:0 auto;
@@ -545,6 +574,7 @@ html[data-mode="page"] #page{padding:14px min(var(--padx),16px) calc(16px + .8em
       </div>
       <input type="file" id="fileInput" multiple accept=".txt,.epub,.pdf,.docx,.mobi,.azw3,.azw,.prc,.text,.zip,.rar,.7z,.TXT,.EPUB,.PDF,.DOCX,.MOBI,.AZW3,.ZIP,.RAR,.7Z,text/plain,application/epub+zip,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/zip,application/x-zip-compressed,application/x-rar-compressed,application/x-7z-compressed" hidden>
       <input type="file" id="dirInput" webkitdirectory directory multiple hidden>
+      <input type="file" id="fontFile" multiple accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2" hidden>
     </header>
     <div id="shelfBar"></div>
     <div id="selBar" hidden>
@@ -614,6 +644,7 @@ html[data-mode="page"] #page{padding:14px min(var(--padx),16px) calc(16px + .8em
         <article id="page"></article>
         <div id="pgHintL"></div>
         <div id="pgHintR"></div>
+        <div id="pgFoot"></div>
       </div>
     </div>
     <div class="speakbar" id="speakBar">
@@ -630,7 +661,7 @@ html[data-mode="page"] #page{padding:14px min(var(--padx),16px) calc(16px + .8em
       <span class="hint spRateLabel" data-i18n="语速">语速</span><input type="range" id="spRate" min="0.5" max="2" step="0.1" value="1" style="width:110px">
       <span id="spRateTx" class="hint">1.0×</span>
       <select id="spTimer" title="朗读定时">
-        <option value="0" data-i18n="不定时">不定时</option><option value="10" data-i18n="10 分钟">10 分钟</option>
+        <option value="0" data-i18n="不定时">不定时</option><option value="-1" data-i18n="读完本章停">读完本章停</option><option value="10" data-i18n="10 分钟">10 分钟</option>
         <option value="20" data-i18n="20 分钟">20 分钟</option><option value="30" data-i18n="30 分钟">30 分钟</option>
         <option value="60" data-i18n="60 分钟">60 分钟</option>
       </select>
@@ -1799,6 +1830,10 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
     '高亮跟随滚动': 'Follow along',
     '整句朗读（更自然）': 'Whole sentences',
     '优先自然语音': 'Prefer natural voices',
+    '念之前清掉装饰符号': 'Strip symbols before speaking',
+    '逐词跟随高亮': 'Highlight each word as it reads',
+    '读完本章停': 'Stop at chapter end',
+    '本章读完，已停止': 'Chapter finished — stopped',
     '减少动效': 'Reduce motion',
     '语音': 'Voice',
     '语音与朗读说明': 'Voice guide',
@@ -2244,6 +2279,31 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
     '仿宋': 'FangSong',
     '版心': 'Page box',
     '页边距': 'Page margin',
+    '细节': 'Details',
+    '章首信息': 'Chapter info',
+    '章名下面一行小字：本章多少字、大概读多久': 'A small line under the title: characters in this chapter and roughly how long.',
+    '本章 {n} 字': '{n} characters',
+    '约 {m} 分钟': 'about {m} min',
+    '标点挤压': 'Punctuation spacing',
+    '全角标点收紧、中西文之间留缝（新内核才生效），两端对齐不再把字距硬拉开': 'Tighter full-width punctuation and a hair of space between CJK and Latin (newer engines only), so justified lines stop stretching word gaps.',
+    '孤行控制': 'Widow control',
+    '一页的页首页尾不留孤零零的一行，整段挪到下一栏': 'Never leave a single stray line at the top or bottom of a page — move the whole paragraph to the next column.',
+    '页码': 'Page number',
+    '翻页时右下角显示「第几页 / 共几页」和本章还要读多久': 'Show "page x of y" and time left in this chapter at the bottom right.',
+    '第 {a} / {b} 页': 'Page {a} / {b}',
+    '本章还剩 {n} 分钟': '{n} min left in chapter',
+    '＋ 导入字体（ttf / otf / woff）': '+ Import font (ttf / otf / woff)',
+    '移除这个字体': 'Remove this font',
+    '已移除这个字体': 'Font removed',
+    '已导入 {n} 款字体，正文已换过去': 'Imported {n} font(s); body text switched over',
+    '导入 {n} 款；这几个没成：': 'Imported {n}; failed: ',
+    '没能导入：': 'Import failed: ',
+    '（最多 6 款）': ' (max 6)',
+    '（只认 ttf / otf / woff）': ' (ttf / otf / woff only)',
+    '（超过 30 MB）': ' (over 30 MB)',
+    '（这个文件读不出来）': ' (unreadable file)',
+    '这个版本不能导入字体': 'This build cannot import fonts',
+    '我的字体': 'My font',
     '配色': 'Colours',
     '自定义颜色': 'Custom colours',
     '底色': 'Paper',
@@ -2744,7 +2804,7 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
   /* 所有界面文案过一遍 T()：中文原样返回，英文查 i18n.js 的词典 */
   function T(s, a) { return I18N ? I18N.t(s, a) : s; }
   var DBNAME = 'MoYinReader', CFGKEY = 'MOYIN_CFG', GEN = 1;
-  var VER = '1.14.41';
+  var VER = '1.14.42';
   var HL_COLORS = ['y', 'g', 'b', 'p'];
   var FONTS = {
     serif: '"Noto Serif CJK SC","Songti SC","SimSun",Georgia,serif',
@@ -2763,6 +2823,15 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
     ['serif', '宋体'], ['yahei', '雅黑'], ['sans', '黑体'], ['kai', '楷体'], ['fang', '仿宋'],
     ['song2', '中宋'], ['li', '隶书'], ['yuan', '幼圆'], ['deng', '等线'], ['mono', '等宽']
   ];
+  /* 自己导入的字体：键是 'my:<id>'，值是 { family, name }。
+     字体本体（几 MB 的 ttf）存在 IndexedDB 的 blobs 里，键名 font:<id>；
+     CFG 里只记 id 和显示名——配置要写进 localStorage 与备份 JSON，塞不下二进制。 */
+  var MYF = {};
+  function ffOf(k) {
+    k = String(k || '');
+    if (MYF[k]) return '"' + MYF[k].family + '",' + FONTS.serif;
+    return FONTS[k] || FONTS.serif;
+  }
   /* 常用字色 / 底色：点一下就用，不想选也能一眼看出区别 */
   var TX_SW = [
     ['#1A1A1A', '墨黑'], ['#33322F', '烟灰'], ['#4A3728', '深棕'], ['#5B3A29', '赭石'],
@@ -2815,6 +2884,14 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
     customBg: '', customTx: '',
     autoScrollSpeed: 3,    // 自动滚动速度 1~10
     autoPageSec: 20,       // 自动翻页停留秒数
+    /* --- 1.14.42 阅读细节（都在排版面板里能关） --- */
+    punctTrim: 1,          // 标点挤压 + 严格避头尾（新内核才生效，老内核自动忽略）
+    avoidWidow: 1,         // 孤行寡行：只带一行过栏的段落整段挪走
+    pgFoot: 1,             // 翻页模式右下角页码 + 本章剩余时间
+    chMeta: 1,             // 章首小字：本章字数 / 大概读多久
+    myFonts: [],           // 自己导入的字体 [{id, name}]，字体本体存在 blobs 里
+    spkClean: 1,           // 朗读前清掉 * # 之类装饰符、把省略号收成停顿
+    wordHL: 1,             // 朗读时逐词高亮（跟着念到哪个词亮哪个词）
     immersive: 0,
     showClock: 1,          // 顶栏显示时间与本次阅读时长
     restMin: 45,           // 连续阅读多久提醒休息（0 = 不提醒）
@@ -3068,6 +3145,11 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
     if (CFG.lay === 'p' || CFG.lay === 'l') CFG.lay = 'auto';
     // 分角色朗读 1.9.4 起默认开：从没手动关过的老配置也跟着开一次（有引擎才生效，没引擎自动回落）
     if (!CFG.roleTouched) CFG.roleOn = 1;
+    /* 1.14.42 的四个开关必须是 0 / 1：老配置里没有这些键，手改过的可能是字符串 */
+    ['punctTrim', 'avoidWidow', 'pgFoot', 'chMeta', 'spkClean', 'wordHL'].forEach(function (k) {
+      CFG[k] = (CFG[k] === undefined || CFG[k] === null) ? DEF[k] : (Number(CFG[k]) ? 1 : 0);
+    });
+    if (!Array.isArray(CFG.myFonts)) CFG.myFonts = [];
     // 置顶声线必须是字符串数组（老配置里没有这个键，也可能是被手改过的脏值）。
     // 性别配额要等引擎报上档位才能判，这里只做类型过滤 + 总上限，剩下交给 fixPinBalance()。
     if (!Array.isArray(CFG.pinVoices)) CFG.pinVoices = [];
@@ -3140,10 +3222,12 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
     h.setAttribute('data-lay', CFG.lay);
     h.setAttribute('data-mode', nowPage ? 'page' : 'scroll');
     h.setAttribute('data-motion', CFG.motion ? 'low' : '');
+    h.setAttribute('data-punctrim', CFG.punctTrim ? '1' : '0');
+    h.setAttribute('data-pgfoot', CFG.pgFoot ? '1' : '0');
     s.setProperty('--fs', Number(CFG.fs) + 'px');
     s.setProperty('--lh', CFG.lh);
     s.setProperty('--pagew', Number(CFG.pagew) + 'px');
-    s.setProperty('--ff', FONTS[CFG.ff] || FONTS.serif);
+    s.setProperty('--ff', ffOf(CFG.ff));
     s.setProperty('--ps', Number(CFG.ps) + 'em');
     s.setProperty('--ls', Number(CFG.ls) + 'em');
     s.setProperty('--fw', String(CFG.fw || 400));
@@ -3155,6 +3239,9 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
     if (tx) { s.setProperty('--paperTx', tx); s.setProperty('--tx', tx); }
     else { s.removeProperty('--paperTx'); s.removeProperty('--tx'); }
     $('page').style.textAlign = CFG.align;
+    /* 章首小字随开关即时显隐：不用重绘整章，只是把那一行藏起来 */
+    var cm = $('chMeta');
+    if (cm) cm.style.display = (CFG.chMeta && !(BK && BK.picture)) ? '' : 'none';
     if ($('dim')) $('dim').style.opacity = Math.max(0, Math.min(0.6, Number(CFG.dim) || 0));
     var i = $('spRate'); if (i) { i.value = CFG.rate; $('spRateTx').textContent = Number(CFG.rate).toFixed(1) + '×'; }
     syncAutoBtn(); syncFullBtn(); clkPaint(); applyImm();
@@ -3344,6 +3431,7 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
     if (wrap) { wrap.style.removeProperty('--pcols'); wrap.style.removeProperty('max-width'); }
     el.classList.remove('pg-slide', 'pg-fade');
     PG.cols = 1; PG.count = 1; PG.i = 0; PG.ready = 0;
+    var pf = $('pgFoot'); if (pf) pf.textContent = '';
   }
   /* 实测列距：把段落矩形的左缘聚类，相邻簇中位数之差就是「列宽 + 栏距」。
      比拿容器宽自己除更可靠——浏览器若因取整排出了半列，这里能立刻纠正步长。 */
@@ -3367,7 +3455,7 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
     d.sort(function (a, b) { return a - b; });
     return d[d.length >> 1];
   }
-  function pgMeasure(keepPos) {
+  function pgMeasure(keepPos, noFix) {
     var el = $('page');
     if (!el) return PG;
     if (!pgEnabled()) { pgReset(); return PG; }
@@ -3403,7 +3491,81 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
     if (PG.i > PG.count - 1) PG.i = PG.count - 1;
     PG.ready = 1;
     if (keepPos && keepX) el.style.transform = keepX;
+    /* 孤行寡行要在页数算完之后才能判：动了断点，页数也可能变，所以只补一次。
+       noFix 防递归——补完再量一次就收工，别互相触发个没完。
+       注意「关掉开关」时也要进这个函数：它第一件事是清掉上一轮留下的 rd-keep，
+       否则关了开关，旧标记还会赖在段落上，排版反而更乱。 */
+    if (!noFix) {
+      if (pgFixOrphans()) return pgMeasure(keepPos, true);
+    }
+    pgFootPaint();
     return PG;
+  }
+  /* ---------------- 孤行 / 寡行 ----------------
+     排版里最难看的两件事：段落最后一行被单独顶到下一页（寡行），
+     或者段落只在页尾开一行、剩下全在下一页（孤行）。
+     Chromium 不支持 orphans / widows，只能自己判：段落跨栏时，
+     用 Range 取「每行」的矩形，按 x 归到第几栏，数首栏与末栏各有几行。
+     首栏只剩 1 行（孤行）或末栏只剩 1 行（寡行）时挂 rd-keep，让整段挪到下一栏。
+     判据是「跨栏」：注意这里的「栏」就是页——#page 是分栏容器，翻页只是横向平移，
+     所以跨页 = 跨栏，两片段一定在不同 x 上，先按宽度筛一遍几乎不花时间。 */
+  function pgFixOrphans() {
+    var el = $('page'); if (!el) return 0;
+    var list = el.querySelectorAll('.rdp');
+    for (var i = 0; i < list.length; i++) list[i].classList.remove('rd-keep');
+    if (!CFG.avoidWidow || !pgEnabled()) return 0;
+    var unit = (PG.cw + PG.gap) || 1;                 // 一栏的步距
+    var base = el.getBoundingClientRect().left + (PG.padL || 0);
+    var fixed = 0;
+    for (var j = 0; j < list.length && fixed < 60; j++) {
+      var p = list[j];
+      if (p.querySelector('img,svg,canvas')) continue;             // 带图的不动，挪了会串版
+      /* 没跨栏的段落根本谈不上孤行：先看外框够不够宽，不够就直接跳过 */
+      if (p.getBoundingClientRect().width < unit * 1.6) continue;
+      var rg = document.createRange();
+      try { rg.selectNodeContents(p); } catch (e) { continue; }
+      var rs = rg.getClientRects(), tops = {}, m;
+      for (m = 0; m < rs.length; m++) {
+        if (rs[m].width < 2) continue;
+        var col = Math.max(0, Math.round((rs[m].left - base) / unit));
+        var keyT = Math.round(rs[m].top / 4);        // 同一行被拆成几段时按 top 归并
+        tops[col] = tops[col] || {};
+        tops[col][keyT] = 1;
+      }
+      var keys = Object.keys(tops);
+      if (keys.length < 2) continue;
+      keys.sort(function (a, b) { return a - b; });
+      var first = Object.keys(tops[keys[0]]).length;
+      var last = Object.keys(tops[keys[keys.length - 1]]).length;
+      var total = 0;
+      for (m = 0; m < keys.length; m++) total += Object.keys(tops[keys[m]]).length;
+      if (total > 12) continue;                        // 长段落挪不动，硬挪只会在页尾留大洞
+      if (first <= 1 || last <= 1) { p.classList.add('rd-keep'); fixed++; }
+    }
+    return fixed;
+  }
+  /* 本章字数缓存：算「还剩几分钟」时不能每翻一页都把整章 textContent 拼一遍 */
+  var CH_CHARS = -1;
+  function chapterChars() {
+    if (CH_CHARS >= 0) return CH_CHARS;
+    var list = $('page') ? $('page').querySelectorAll('.rdp') : [];
+    var n = 0;
+    for (var i = 0; i < list.length; i++) n += (list[i].textContent || '').replace(/\s+/g, '').length;
+    CH_CHARS = n;
+    return n;
+  }
+  /* 右下角那行小字：页数 + 本章还剩几分钟（按每分钟 320 字估，跟着语速走） */
+  function pgFootPaint() {
+    var f = $('pgFoot'); if (!f) return;
+    if (!CFG.pgFoot || !pgEnabled() || !PG.ready || !BK) { f.textContent = ''; return; }
+    var t = T('第 {a} / {b} 页', { a: PG.i + 1, b: PG.count });
+    var span = Math.max(1, PG.count - 1);
+    if (PG.count > 1) {
+      var perMin = 320 * Math.max(0.5, Number(CFG.rate) || 1);
+      var min = Math.round(chapterChars() * ((PG.count - 1 - PG.i) / span) / perMin);
+      if (min >= 1) t += ' · ' + T('本章还剩 {n} 分钟', { n: min });
+    }
+    f.textContent = t;
   }
   function pgTo(i, opt) {
     opt = opt || {};
@@ -3420,7 +3582,7 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
       void el.offsetWidth;
       el.classList.add('pg-fade');
     }
-    updateProgress(); savePos();
+    updateProgress(); savePos(); pgFootPaint();
   }
   /* 某个元素落在第几页 */
   function paraPage(p) {
@@ -4927,12 +5089,24 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
     if (Number(CFG.hans) === 1) html = hansify(html);
     var chTitleTx = Number(CFG.hans) === 1 ? hansify(chapterTitle(i)) : chapterTitle(i);
     PG.ready = 0;                                     // 换章了，旧的页数作废
+    CH_CHARS = -1;                                    // 本章字数也重算
     var tail = BK.picture
       ? esc(T('— 第 {a} / {b} 页 —', { a: i + 1, b: chapterCount() })) + '<br><button data-act="next">' + esc(T('下一页 →')) + '</button>'
       : esc(T('— 本章完 —')) + '<br><button data-act="next">' + esc(T('下一章 →')) + '</button>';
-    $('page').innerHTML = '<div id="chTitle">' + esc(chTitleTx) + '</div>' + html +
+    $('page').innerHTML = '<div id="chTitle">' + esc(chTitleTx) + '</div>' +
+      '<div id="chMeta"></div>' + html +
       '<div id="chEnd">' + tail + '</div>';
     dedupeHead();
+    /* 章首那行小字：本章多少字、大概读多久。网文读者挑章节先看长短，
+       翻页时也能估出「还差几页就到头」。可以关。 */
+    (function () {
+      var m = $('chMeta'); if (!m) return;
+      if (!CFG.chMeta || BK.picture) { m.style.display = 'none'; return; }
+      m.style.display = '';
+      var n = chapterChars();
+      var min = Math.max(1, Math.round(n / (320 * Math.max(0.5, Number(CFG.rate) || 1))));
+      m.textContent = T('本章 {n} 字', { n: n.toLocaleString() }) + ' · ' + T('约 {m} 分钟', { m: min });
+    })();
     $('pageWrap').scrollTop = 0;
     applyHighlights();
     SPK.paras = Array.prototype.slice.call($('page').querySelectorAll('.rdp'));
@@ -5536,6 +5710,7 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
        main：全书出场最多的男/女，认不出时的最后一级兜底。 */
     scene: { f: '', m: '', lastWho: '', lastV: '' }, main: { f: '', m: '' }, castAt: '',
     watch: null, deadline: 0, timer: null, gapT: null, fb: 0, seenEnd: false, trying: false,
+    stopChEnd: 0,                      // 1 = 念完本章就停（朗读条「读完本章停」）
     audio: null, pref: {}, pre: {}, pcm: {}, fillQ: null, fillGen: 0,
     fails: 0, skipped: 0, degraded: 0, slowTold: 0, slowN: 0 };      // fails：真失败次数（到阈值才弹窗）；slowN：引擎「还在准备」跳过几句；slowTold：本次已提示过准备中；degraded：本次已退回系统语音
   /* 听书时让屏幕保持常亮：手机一熄屏，WebView 里的音频立刻被系统掐掉，
@@ -5824,11 +5999,29 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
         return false;
       });
   }
+  /* ---------------- 朗读前的文本收拾 ----------------
+     网文从盗版站抓下来，正文里常带着 * # ● 这类装饰，还有一长串「……」。
+     语音引擎不认识装饰符，会照字念出来（「星号」「井号」），
+     省略号又会被拖成一串怪音。这里只做「念得出人话」的处理：
+     去掉装饰符、把长串标点收成一个停顿、重复标点归一。
+     引号书名号不动——引擎本来就不念它，删了反而会把分句打乱。 */
+  function tidySay(t) {
+    var s = String(t == null ? '' : t);
+    if (!CFG.spkClean) return s;
+    s = s.replace(/[\u200b-\u200f\u202a-\u202e\ufeff]/g, '');           // 零宽 / 方向控制符
+    s = s.replace(/[*#~^|_`<>\\\/\[\]{}◆◇○◎●■□▲△▽▼◀▶◁▷♦♠♣♥✓✔✗✘★☆※→←↑↓]/g, ' ');
+    s = s.replace(/[⋯…]+/g, '，').replace(/[—–―]{2,}|-{3,}/g, '，');       // 省略号 / 破折号 → 停顿
+    s = s.replace(/([！!？?。，,、；;：:])\1+/g, '$1');                    // ！！！！ → ！
+    s = s.replace(/[ \t\u3000]{2,}/g, ' ');
+    s = s.trim();
+    /* 全被清空了就退回原文，别让这一段变成静音 */
+    return s || String(t == null ? '' : t);
+  }
   function localURL(text, voice) {
     return fetch(localBase() + '/tts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: text, voice: voice || CFG.localVoice, speed: Number(CFG.rate) || 1,
+      body: JSON.stringify({ text: tidySay(text), voice: voice || CFG.localVoice, speed: Number(CFG.rate) || 1,
         dn: Number(CFG.dnMode) || 0, en: Number(CFG.enVoice) ? 1 : 0 })
     }).then(function (r) {
       if (!r.ok) return r.text().then(function (t) {
@@ -6312,6 +6505,7 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
         if (q && q.catch) q.catch(function () { if (g === SPK.gen) localFail(T('浏览器阻止了播放，请点一下页面')); });
       } catch (e) { localFail(e.message); return; }
       localPrefetch();
+      hlRun(a);                 // 逐词跟随：跟着这段音频的播放进度走
       // 声音已经在播了，后台接着把这一段剩下的、再下一段提前合成好
       fillPara(SPK.pi, SPK.ci + 1);
     }).catch(function (e) {
@@ -7566,6 +7760,172 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
       who = '<b class="spwho">' + esc(nm) + '</b>';
     }
     $('spNow').innerHTML = '<span class="spdot"></span>' + who + esc(t);
+    hlChunkStart();
+  }
+  /* ---------------- 朗读逐词跟随 ----------------
+     以前只有整段发蓝，听长段落时眼睛没处落；一页几十行，眼睛只能自己找。
+     本地引擎只回一段音频、不给任何时间戳，所以按「份额」推：
+     句块里每个字算 1 份、标点算 0.35 份；整段的份额按句块累加，
+     播到第 i 句的 r 时刻，已念份额 = 前面几句之和 + r × 本句。
+     份额再落到词上（Intl.Segmenter 分词：中文按词、英文按词、数字串算一个词），
+     不是逐字精确对齐，但误差只在同一句里的几个字，眼睛跟得上，也不会来回跳。
+     用 CSS Custom Highlight API 画，不动 DOM —— 划线和批注都是包在正文里的真元素，
+     往正文里插 span 会把它们拆坏，用 Range 就没这个问题（老内核不支持就安静退回整段高亮）。 */
+  var HL = { p: null, key: '', toks: null, nodes: null, total: 1, cum: 0, curW: 1,
+             chTotal: 1, tok: -1, raf: 0, a: null, est: 0, t0: 0 };
+  var SEG = null;
+  try { if (window.Intl && Intl.Segmenter) SEG = new Intl.Segmenter('zh-Hans', { granularity: 'word' }); }
+  catch (e) { SEG = null; }
+  function hlOK() { return !!(window.CSS && CSS.highlights && typeof window.Highlight === 'function'); }
+  function hlW(t) {
+    var s = String(t || ''), w = 0;
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i);
+      if (c === 32 || c === 9 || c === 10 || c === 12288) continue;
+      w += /[，。！？、；：,.!?;:…—–\-"'“”‘’（）()《》〈〉【】]/.test(s.charAt(i)) ? 0.35 : 1;
+    }
+    return w;
+  }
+  function hlTokens(str) {
+    var raw = [], i;
+    if (SEG) {
+      try {
+        var it = SEG.segment(str), o;
+        while (!(o = it.next()).done) {
+          var g = o.value;
+          raw.push({ s: g.index, e: g.index + g.segment.length, w: hlW(g.segment) });
+        }
+      } catch (e) { raw = []; }
+    }
+    if (!raw.length) {
+      var re = /[A-Za-z0-9]+|[\s\S]/g, m;
+      while ((m = re.exec(str))) raw.push({ s: m.index, e: m.index + m[0].length, w: hlW(m[0]) });
+    }
+    /* 纯标点 / 空白并进相邻的词：不并的话高亮会在逗号上单独停一下，看着像卡住 */
+    var out = [];
+    for (i = 0; i < raw.length; i++) {
+      var t = raw[i];
+      if (t.w < 0.6) {
+        if (out.length) { out[out.length - 1].e = t.e; out[out.length - 1].w += t.w; }
+        else if (i + 1 < raw.length) { raw[i + 1].s = t.s; raw[i + 1].w += t.w; }
+        continue;
+      }
+      out.push({ s: t.s, e: t.e, w: t.w });
+    }
+    return out;
+  }
+  /* 段落里的文本节点拼成一条长串，记住每个节点在串里的区间：
+     高亮时把「第几个字」换算回 (节点, 偏移)，Range 才建得出来。
+     插图 / 换行占一个字符但权重为 0，词不会落在它上面。 */
+  function hlNodes(p) {
+    var nodes = [], buf = '';
+    (function walk(n) {
+      for (var c = n.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType === 3) {
+          nodes.push({ n: c, s: buf.length, e: buf.length + c.data.length });
+          buf += c.data;
+        } else if (c.nodeType === 1) {
+          if (/^(IMG|BR|HR|SVG|VIDEO)$/i.test(c.tagName)) { buf += '\n'; continue; }
+          walk(c);
+        }
+      }
+    })(p);
+    return { nodes: nodes, text: buf };
+  }
+  function hlPrep(p) {
+    var txt = p.textContent || '';
+    if (HL.p === p && HL.key === txt) return 1;
+    var o = hlNodes(p);
+    HL.p = p; HL.key = txt; HL.nodes = o.nodes;
+    HL.toks = hlTokens(o.text);
+    HL.total = 0;
+    for (var i = 0; i < HL.toks.length; i++) { HL.toks[i].cum = HL.total; HL.total += HL.toks[i].w; }
+    if (HL.total < 0.5) HL.total = 1;
+    HL.tok = -1;
+    return 1;
+  }
+  function hlOff(off) {
+    var ns = HL.nodes || [];
+    for (var i = 0; i < ns.length; i++)
+      if (off >= ns[i].s && off <= ns[i].e)
+        return { n: ns[i].n, o: Math.max(0, Math.min(ns[i].n.data.length, off - ns[i].s)) };
+    if (!ns.length) return null;
+    var last = ns[ns.length - 1];
+    return { n: last.n, o: last.n.data.length };
+  }
+  function hlDraw(s, e) {
+    var a = hlOff(s), b = hlOff(e);
+    if (!a || !b) return;
+    var r = document.createRange();
+    try { r.setStart(a.n, a.o); r.setEnd(b.n, b.o); } catch (er) { return; }
+    try { CSS.highlights.set('spk-word', new Highlight(r)); } catch (er) { }
+  }
+  function hlClear() {
+    HL.tok = -1;
+    try { if (hlOK()) CSS.highlights.delete('spk-word'); } catch (e) { }
+  }
+  function hlStop() {
+    if (HL.raf) { try { cancelAnimationFrame(HL.raf); } catch (e) { } }
+    HL.raf = 0; HL.a = null;
+  }
+  /* 换句块时重算：前面几句一共占多少份额、这一句占多少、整段一共多少 */
+  function hlChunkStart() {
+    try {
+      if (!SPK.playing || !CFG.wordHL || !hlOK()) { hlClear(); return; }
+      var p = SPK.paras[SPK.pi];
+      if (!p) { hlClear(); return; }
+      hlPrep(p);
+      var sum = 0, cur = 1, all = 0;
+      for (var i = 0; i < SPK.chunks.length; i++) {
+        var w = Math.max(0.35, hlW(SPK.chunks[i]));
+        all += w;
+        if (i < SPK.ci) sum += w;
+        else if (i === SPK.ci) cur = w;
+      }
+      HL.cum = sum; HL.curW = cur; HL.chTotal = Math.max(0.5, all);
+      HL.tok = -1;
+      hlPaint(0);
+    } catch (e) { /* 高亮坏了绝不能影响朗读 */ }
+  }
+  function hlPaint(r) {
+    if (!HL.toks || !HL.toks.length) return;
+    r = Math.max(0, Math.min(1, Number(r) || 0));
+    var frac = (HL.cum + r * HL.curW) / HL.chTotal;
+    var target = frac * HL.total;
+    var lo = 0, hi = HL.toks.length - 1, idx = 0;
+    while (lo <= hi) {
+      var mid = (lo + hi) >> 1, t = HL.toks[mid];
+      if (t.cum + t.w < target) lo = mid + 1; else { idx = mid; hi = mid - 1; }
+    }
+    /* 只往前走：时间估算会有几十毫秒的抖动，回退一次就是「眼睛看见高亮往回跳」。
+       同一句里份额只增不减，真往回退只可能是估算噪声，直接不理。 */
+    if (idx <= HL.tok) return;
+    HL.tok = idx;
+    var tk = HL.toks[idx];
+    hlDraw(tk.s, tk.e);
+  }
+  /* a = 正在播的 <audio>（本地引擎）；没有音频就走时间估算（系统语音） */
+  function hlRun(a, estMs) {
+    hlStop();
+    if (!CFG.wordHL || !hlOK()) return;
+    HL.a = a || null;
+    HL.est = Math.max(700, Number(estMs) || 0);
+    HL.t0 = Date.now();
+    function tick() {
+      HL.raf = 0;
+      if (!SPK.playing) return;                 // 暂停 / 停止：停在当前词上，不再往前跑
+      var r;
+      if (HL.a) {
+        var d = HL.a.duration;
+        r = (d && isFinite(d) && d > 0.05) ? HL.a.currentTime / d : (Date.now() - HL.t0) / HL.est;
+      } else {
+        r = (Date.now() - HL.t0) / HL.est;
+      }
+      try { hlPaint(r); } catch (e) { }
+      if (HL.tok >= HL.toks.length - 1) return; // 这一段已经念到最后，等下一句重新起
+      HL.raf = requestAnimationFrame(tick);
+    }
+    HL.raf = requestAnimationFrame(tick);
   }
   /* 纯外文块（一个汉字都没有、只有英文字母）：中文模型念不出来。
      按优先顺序走三条路，都不能算「引擎故障」：
@@ -7623,7 +7983,10 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
       // 英文语音自己出错（没装语音包 / 系统拒绝）也别当引擎坏了，留白过去
       skipForeign(txt);
     };
-    try { SYN.speak(u); } catch (e) { skipForeign(txt); return; }
+    try {
+      SYN.speak(u);
+      hlRun(null, Math.max(1200, txt.length * 215 / (Number(CFG.rate) || 1)));
+    } catch (e) { skipForeign(txt); return; }
     clearTimeout(SPK.watch);
     SPK.watch = setTimeout(function () {
       if (g !== SPK.gen || !SPK.playing) return;
@@ -7657,7 +8020,7 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
     var txt = SPK.chunks[SPK.ci];
     if (txt === undefined) { speakNext(true); return; }
     var g = ++SPK.gen;
-    var u = new UTT(txt), v = curVoice(), online = v && v.localService === false;
+    var u = new UTT(tidySay(txt)), v = curVoice(), online = v && v.localService === false;
     if (v) { u.voice = v; u.lang = v.lang; }
     else u.lang = 'zh-CN';
     u.rate = Number(CFG.rate); u.pitch = Number(CFG.pitch); u.volume = Number(CFG.volume);
@@ -7668,7 +8031,10 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
       speakNext(false);
     };
     highlight();
-    try { SYN.speak(u); } catch (e) { toast(T('朗读启动失败：') + e.message); stopSpeak(false); return; }
+    try {
+      SYN.speak(u);
+      hlRun(null, Math.max(900, txt.length * 215 / (Number(CFG.rate) || 1) + 200));
+    } catch (e) { toast(T('朗读启动失败：') + e.message); stopSpeak(false); return; }
     // 长文本静默停止看门狗：按字数 + 语速动态估算，在线语音额外预留合成时间
     clearTimeout(SPK.watch);
     var est = Math.max(7000, Math.min(34000,
@@ -7689,6 +8055,13 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
     if (SPK.ci < SPK.chunks.length) { speakChunk(Math.min(60, Number(CFG.pause) || 0)); return; }
     SPK.pi++;
     if (SPK.pi >= SPK.paras.length) {
+      /* 读完本章停：先看这个再决定要不要接着念下一章 */
+      if (SPK.stopChEnd) {
+        SPK.stopChEnd = 0;
+        var sel = $('spTimer'); if (sel) sel.value = '0';
+        $('spLeft').textContent = '';
+        stopSpeak(false); toast(T('本章读完，已停止')); return;
+      }
       if (CFG.autoNext && BK && BK.ch < chapterCount() - 1) {
         renderChapter(BK.ch + 1, { fromSpeak: true });
         SPK.paras = Array.prototype.slice.call($('page').querySelectorAll('.rdp'));
@@ -8193,7 +8566,7 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
     } else {
       SPK.playing = true; clearTimeout(SPK.gapT);
       $('spPlay').textContent = '❚❚';
-      if (SPK.audio) { try { SPK.audio.play(); } catch (e) {} return; }
+      if (SPK.audio) { try { SPK.audio.play(); } catch (e) {} hlRun(SPK.audio); return; }
       SPK.gen++;
       try { SYN.cancel(); } catch (e) {}
       if (SPK.chunks.length) speakChunk(0); else startSpeak(currentPara());
@@ -8203,6 +8576,7 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
     wakeKeep(false);
     SPK.playing = false; SPK.gen++; clearTimeout(SPK.watch); clearTimeout(SPK.gapT);
     stopLocalAudio(); clearPref();
+    hlStop(); hlClear();
     clearInterval(SPK.timer); SPK.deadline = 0; $('spLeft').textContent = '';
     try { if (SYN) SYN.cancel(); } catch (e) {}
     $('page').querySelectorAll('.rdp.speaking').forEach(function (e) { e.classList.remove('speaking'); });
@@ -8221,7 +8595,17 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
     if (wasPlaying) { SPK.playing = true; speakChunk(0); }
   }
   function speakTimer(min) {
-    clearInterval(SPK.timer); SPK.deadline = min ? Date.now() + min * 60000 : 0;
+    min = Number(min) || 0;
+    clearInterval(SPK.timer); SPK.timer = 0;
+    /* -1 = 「读完本章停」：不按时长，念到本章最后一段就停下。
+       睡前听书最常用的一种——不想在半句话上被掐断，也不想睡着了还在往下念。 */
+    if (min < 0) {
+      SPK.stopChEnd = 1; SPK.deadline = 0;
+      $('spLeft').textContent = T('读完本章停');
+      return;
+    }
+    SPK.stopChEnd = 0;
+    SPK.deadline = min ? Date.now() + min * 60000 : 0;
     if (!min) { $('spLeft').textContent = ''; return; }
     SPK.timer = setInterval(function () {
       var left = SPK.deadline - Date.now();
@@ -8266,14 +8650,14 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
   }
   var DOCS = {
     help: ['使用说明', '<h3>导入</h3><p>书架点「＋ 导入书籍」，可选多本 <code>.txt</code> / <code>.epub</code>。文件只保存在这台设备的浏览器数据库里，导入过程不上传、不联网。</p>' +
-      '<h3>阅读</h3><ul><li>顶部「目录」跳章，「搜索」全文找词，「＋书签」记位置。</li><li>底部进度条可拖到全书任意章节；滚动模式下 ← → 键翻章，空格向下翻一屏。</li><li>点正文：<b>左边三分之一</b>翻上一页、<b>右边三分之一</b>翻下一页（翻页模式下），<b>中间</b>收 / 放上下工具栏；收起后点屏幕最上面那条窄边也能唤回。</li><li>快捷方式：← / → 翻章（翻页模式下是翻页），空格 下翻一屏（朗读中则暂停 / 继续），Ctrl + F 搜索，Esc 退回书架或关掉弹窗。</li><li>「排版」一处调完：阅读方式（滚动 / 翻页）、分栏、翻页动画、字号、行距、段间距、字间距、首行缩进、字体、对齐、版心宽度、页边距、六套主题与自定义底色字色、亮度、自动阅读速度。</li><li>「主题」按顺序切六套配色；「自动」开关自动阅读；「全屏」进入沉浸模式。</li><li>阅读位置自动保存，下次打开接着读；翻页模式还会记住翻到第几页。</li></ul>' +
+      '<h3>阅读</h3><ul><li>顶部「目录」跳章，「搜索」全文找词，「＋书签」记位置。</li><li>底部进度条可拖到全书任意章节；滚动模式下 ← → 键翻章，空格向下翻一屏。</li><li>点正文：<b>左边三分之一</b>翻上一页、<b>右边三分之一</b>翻下一页（翻页模式下），<b>中间</b>收 / 放上下工具栏；收起后点屏幕最上面那条窄边也能唤回。</li><li>快捷方式：← / → 翻章（翻页模式下是翻页），空格 下翻一屏（朗读中则暂停 / 继续），Ctrl + F 搜索，Esc 退回书架或关掉弹窗。</li><li>「排版」一处调完：阅读方式（滚动 / 翻页）、分栏、翻页动画、字号、行距、段间距、字间距、首行缩进、字体、对齐、版心宽度、页边距、六套主题与自定义底色字色、亮度、自动阅读速度；最下面「细节」一节还有章首字数、标点挤压、孤行控制、页码四个开关，以及「＋ 导入字体」——自己的 ttf / otf / woff 都能用。</li><li>「主题」按顺序切六套配色；「自动」开关自动阅读；「全屏」进入沉浸模式。</li><li>阅读位置自动保存，下次打开接着读；翻页模式还会记住翻到第几页。</li></ul>' +
       '<h3>划线、批注与分享</h3>' +
       '<p>在正文里选中任意一句，会浮出一个小工具条：四色高亮、写笔记、复制、生成分享图。高亮和批注随书保存，右侧「笔记」页会按章节列出全部批注，点一条就能跳回去；在那里还能按「仅看有笔记的」筛选、改色、编辑或删除，并一键<b>导出成 Markdown</b> 或打开<b>阅读总结</b>（累计时长、进度、批注数、逐章摘录，可复制或导出）。</p>' +
       '<h3>书架与收藏</h3>' +
       '<p>书架上方一排标签是书架本身：「全部书籍」「★ 收藏」和你自建的书架。点「管理书架」可新建、重命名或解散书架（解散不会删书，书回到「未分组」）。每本书封面右上角的 ☆ 是收藏、⋯ 是菜单（改书名作者、移动书架、批量管理、移除）。批量管理可一次移动或移除多本。</p>' +
       '<p>「导入文件夹」会把整个目录里的 TXT / EPUB 一次收进来，重复文件自动跳过。更快的办法是把文件或文件夹<b>直接拖进窗口</b>，松手就导入。</p>' +
       '<p><b>网络位置</b>（桌面版）：书架上的「网络位置」可以填局域网共享路径，比如 <code>\\\\192.168.1.10\\Books</code>、映射到网络的盘符 <code>Z:\\书</code>，或本机任意绝对路径。走的是系统自己的网络访问，账号密码由 Windows 记着——只要在资源管理器里能打开，这里就能直接扫、直接读，不用先把书拷过来。手机上不显示这个按钮。</p>' +
-      '<h3>朗读</h3><p>点「朗读」从当前屏幕位置开始念。底部条可选语音、语速、上一段 / 下一段、定时停止；正在念的段落会高亮并自动跟随滚动，念完一章自动接下一章。</p>' +
+      '<h3>朗读</h3><p>点「朗读」从当前屏幕位置开始念。底部条可选语音、语速、上一段 / 下一段、定时停止（其中「读完本章停」＝念到本章最后一段就停，睡前听书用）；正在念的段落会高亮并自动跟随滚动，念到哪个词哪个词亮一下（逐词跟随，可在设置里关），念完一章自动接下一章。</p>' +
       '<p><b>续听</b>：听到哪会单独记住（与「读到哪」分开记，互不干扰）。回到书架，书本卡片下方会出现「▶ 续听 · 第 N 章」，点一下就从上次听的那一段接着念；想按看书的位置念，点开书再点「朗读」即可。朗读条最左边的下拉可随时换声线，正在念时会用新声线把当前这段重念一遍。</p>' +
       '<p>不装任何东西也能直接朗读（用系统自带语音）。想要接近真人的中文，可看「阅读设置 → 免费神经语音」：随成品附带的开源语音库已经装好（桌面约 60 MB：16 kHz 187 人库 58.6 MB），之后<b>永久离线、免费、无需账号</b>。不用它时，语音下拉按「自然语音 / 在线 / 本地」分组，默认优先选最好的那个。</p>' +
       '<h3>备份</h3><p>书架底部「导出备份」保存进度、书签、设置；勾选「含书籍文件」可把原书一起带走。换设备时用「导入备份」还原。</p>'],
@@ -8385,6 +8769,17 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
       '<p>它的声音理念很简单：<b>用普通人的声音，讲普通人的故事</b>。这里没有修得毫无瑕疵的录音棚嗓音——那种声音属于播音腔，听久了反倒离故事远。187 个人声，男女老少、清亮低沉都有，<b>总有一个让你心动的声音</b>；合耳的留下，不合耳的删掉，选择权在你手上。</p>' +
       '<p class="kv">朗读可接免费的离线神经语音（开源引擎 sherpa-onnx ＋ 一份社区公开的中文多说话人 VITS 模型）：不联网、不收费、无需账号，带 187 个中文说话人（148 女 + 39 男），精选 {cur} 个常用声线、任何一条都能设成主角，还支持按人物分角色朗读；语音库随成品放在 VoicePack 文件夹里，Windows 桌面完整版 EXE 已把它打包进 exe 内，只拷一个 exe 就能听。</p>' +
       '<p>本软件以 <b>MIT 许可证</b>开源、<b>永久免费</b>：<b>本项目自有的代码与文档</b>可自由使用、修改、再分发（含商用），保留版权与许可声明即可。<b>语音模型权重不在 MIT 范围内</b>——那是第三方资产，商用请自行向上游取得授权，不能拿本项目的声明当依据。完整条款见「开源与许可」。</p>' +
+      '<h3>1.14.42 改了什么</h3><ul>' +
+      '<li><b>自己导入字体</b>：排版面板的字体那一行多了「＋ 导入字体」，ttf / otf / woff 都能认，最多 6 款、单款 30 MB 以内。导入后正文立刻换过去，字体按钮上的名字就是文件名。字体只存在本机（跟着书架一起进导出备份），不上传、不联网；点按钮右上角的 × 就卸掉，退回宋体。</li>' +
+      '<li><b>章首告诉你这章有多长</b>：章名下面一行小字「本章 3,204 字 · 约 10 分钟」。网文挑章先看长短，这行字比翻进度条直观。时长按每分钟 320 字估，跟着朗读语速走。</li>' +
+      '<li><b>翻页时右下角有页码</b>：「第 3 / 13 页 · 本章还剩 23 分钟」。以前只有底部进度条，翻到一半心里没底，现在一眼知道还有多少。</li>' +
+      '<li><b>页首页尾不再只剩一行</b>（孤行寡行）：一段话被页边切开时，如果只有一行被甩到下一页、或者只在页尾开了一行，就把整段挪到下一页。长段落（超过 12 行）不挪，免得页尾留个大洞。</li>' +
+      '<li><b>标点挤压</b>：给正文加上 <code>text-spacing-trim</code> 与严格避头尾，全角标点收紧一点、标点不再出现在行首，两端对齐时行内字距也不会被硬拉开。<b>这条要看内核</b>：Chrome / Edge 123 以上、新版本 Safari 与安卓 WebView 才认，老内核自动忽略，排版跟以前一样，不会出错。</li>' +
+      '<li><b>念之前先把符号清掉</b>：正文里夹着的 <code>*</code>、<code>#</code>、<code>●</code> 这类装饰符，语音引擎会照字念成「星号」「井号」；一长串「……」又会被拖成怪音。现在念之前统一剔掉装饰符、把省略号和破折号收成一个停顿、重复标点归一（<code>？？？</code> → <code>？</code>）。引号和书名号不动，引擎本来就不念它们。</li>' +
+      '<li><b>朗读时逐词跟随</b>：念到哪个词，哪个词亮一下，眼睛不用自己在整段里找位置。本地引擎只给音频、不给时间戳，所以按「这一刻该念到第几个字」的份额去推，落到词上（中文按词、英文按词、数字串算一个词）。只往前走、不回退，估算抖动不会让高亮来回跳。<b>只画高亮不改正文</b>：划线、批注都是包在正文里的元素，往正文插标签会把它们拆坏，这里用的是浏览器的 Range 高亮（Chrome / Edge 105 以上、新 WebView 才认，老内核就只剩整段高亮）。</li>' +
+      '<li><b>朗读条多了「读完本章停」</b>：睡前听书最常用——不想在半句话上被掐断，也不想睡着了还往下念。选它之后念到本章最后一段就停，定时下拉自动回到「不定时」。</li>' +
+      '<li><b>上面这些都能关</b>：「排版 → 细节」里有章首信息、标点挤压、孤行控制、页码四个开关；朗读的符号清理在「设置 → 朗读 → 选项」里。默认全开，看不顺眼随手关掉，不影响别的设置。</li>' +
+      '</ul>' +
       '<h3>1.14.41 改了什么</h3><ul>' +
       '<li><b>只改文字，没改功能</b>：这一版把许可与免责说明写细了。朗读、排版、导入、进度与 1.14.40 完全一致，不用重新适应。</li>' +
       '<li><b>把「MIT 覆盖到哪」写清楚了</b>：MIT 只覆盖本项目自己写的代码与文档，<b>不覆盖随包的语音模型与引擎</b>。它们属于上游，本项目只按原样分发，无权授权。想拿模型做商业用途，得自己去找上游取得许可，不能拿本软件的声明当依据——本软件也不替别人的商用行为兜底。</li>' +
@@ -8772,7 +9167,8 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
       '<div class="row"><label>' + T('句间停顿') + '</label><input type="range" data-set="pause" min="0" max="600" step="20" value="' + CFG.pause + '"><span id="cfgPause">' + CFG.pause + 'ms</span></div>' +
       '<div class="row"><label>' + T('选项') + '</label>' + boolSeg([
         ['autoNext', T('念完自动下一章')], ['follow', T('高亮跟随滚动')], ['whole', T('整句朗读（更自然）')],
-        ['voiceAuto', T('优先自然语音')], ['motion', T('减少动效')]]) + '</div>' +
+        ['voiceAuto', T('优先自然语音')], ['spkClean', T('念之前清掉装饰符号')],
+        ['wordHL', T('逐词跟随高亮')], ['motion', T('减少动效')]]) + '</div>' +
       '<div class="row"><label>' + T('英文语音') + '</label>' + boolSeg([['enVoice', T('英文语音')]]) +
         '<span class="kv">' + T('中文书里夹的英文词、整段英文由它念。安卓上这套模型在个别设备会卡住——如果开着发现朗读停住不动，把它关掉，中文立刻恢复。') + '</span></div>' +
       '<div class="row"><label>' + T('语音') + '</label><button data-doc="voice">' + T('语音与朗读说明') + '</button><span class="kv">' + T('当前：') +
@@ -8883,6 +9279,8 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
       }
     };
     $('modalBody').onclick = function (e) {
+      var fdel0 = e.target.closest('[data-fontdel]');
+      if (fdel0) { e.preventDefault(); delFont(fdel0.getAttribute('data-fontdel')); return; }
       var lang = e.target.closest('[data-lang]');
       if (lang) { setLang(lang.getAttribute('data-lang')); showSettings(); return; }
       /* 色板圆点是裸 button（没有 data-set），要放在下面那个早退判断之前 */
@@ -8922,6 +9320,7 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
         toast(T('已跟随主题配色')); return;
       }
       if (act === 'tryvoice') { tryVoice(); return; }
+      if (act === 'fontAdd') { pickFontFiles(); return; }
       if (act === 'narrF' || act === 'narrM') {
         setNarr(act === 'narrM' ? 'm' : 'f'); showSettings(); return;
       }
@@ -8963,12 +9362,13 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
       // 换降噪档位后立刻用新档位重念当前这段，否则要等下一句才听得到差别
       if (k === 'dnMode') { if (SPK.playing) speakJump(0); else toast(T('降噪已切到「{v}」，点朗读听听效果', { v: T(DN_NAME[CFG.dnMode]) }), 3000); }
       if (k === 'hans') renderKeep();          // 繁简是显示层的事，重绘当前章即可
+      if (v === 'wordHL' && !CFG.wordHL) hlClear();   // 关掉就立刻把高亮撤掉，别等下一句
       showSettings();
     };
   }
   /* ---------------- 排版面板（1.8） ---------------- */
-  var TYPE_KEYS = ['theme', 'mode', 'lay', 'pageAnim', 'fs', 'lh', 'fw', 'hans', 'ps', 'ls', 'indent', 'padw', 'pagew', 'ff', 'align', 'dim', 'customBg', 'customTx', 'autoScrollSpeed', 'autoPageSec', 'showClock', 'restMin'];
-  var TYPE_NUM = { fs: 'int', pagew: 'int', padw: 'int', autoScrollSpeed: 'int', autoPageSec: 'int', hans: 'int', lh: 'float', ps: 'float', ls: 'float', dim: 'float' };
+  var TYPE_KEYS = ['theme', 'mode', 'lay', 'pageAnim', 'fs', 'lh', 'fw', 'hans', 'ps', 'ls', 'indent', 'padw', 'pagew', 'ff', 'align', 'dim', 'customBg', 'customTx', 'autoScrollSpeed', 'autoPageSec', 'showClock', 'restMin', 'punctTrim', 'avoidWidow', 'pgFoot', 'chMeta'];
+  var TYPE_NUM = { fs: 'int', pagew: 'int', padw: 'int', autoScrollSpeed: 'int', autoPageSec: 'int', hans: 'int', lh: 'float', ps: 'float', ls: 'float', dim: 'float', punctTrim: 'int', avoidWidow: 'int', pgFoot: 'int', chMeta: 'int' };
   var TH_SW = { dark: '#1F2125', light: '#FFFFFF', sepia: '#FAF3E3', green: '#F3F8EC', gray: '#252D37', black: '#000000' };
   function hex6(v, alt) { v = String(v || '').trim(); return /^#[0-9a-fA-F]{6}$/.test(v) ? v : alt; }
   /* 相对亮度：选深色底时自动配浅色字，免得挑完看不清 */
@@ -8987,11 +9387,98 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
   }
   /* 字体按钮：每个按钮用它自己的字体渲染，挑之前就能看出区别 */
   function fontGrid() {
+    var mine = (Array.isArray(CFG.myFonts) ? CFG.myFonts : []).map(function (x) {
+      var m = MYF['my:' + x.id];
+      return '<button class="myf' + (CFG.ff === 'my:' + x.id ? ' on' : '') + '" data-set="ff" data-v="my:' + x.id +
+        '" style="font-family:' + (m ? '"' + m.family + '"' : 'inherit') + '">' + esc(T(x.name || '')) +
+        '<i data-fontdel="' + x.id + '" title="' + esc(T('移除这个字体')) + '">×</i></button>';
+    }).join('');
     return '<div class="ffGrid">' + FONT_LIST.map(function (x) {
       var fam = String(FONTS[x[0]] || '').replace(/"/g, "'");
       return '<button data-set="ff" data-v="' + x[0] + '"' + (CFG.ff === x[0] ? ' class="on"' : '') +
         " style=\"font-family:" + fam + '\">' + esc(T(x[1])) + '</button>';
-    }).join('') + '</div>';
+    }).join('') + mine + '</div>' +
+      '<div><button class="ghost" data-act="fontAdd" style="margin-top:6px">' + T('＋ 导入字体（ttf / otf / woff）') + '</button></div>';
+  }
+  /* ---------------- 我的字体 ----------------
+     老读者对字形挑得很：宋体嫌硬、楷体嫌软，还想用自己买的那一款。
+     导入的字体只留在本机（IndexedDB 的 blobs，键 font:<id>），不联网、不外传；
+     卸载就是把那条记录连同 FontFace 一起撤掉。 */
+  async function loadMyFonts() {
+    var list = Array.isArray(CFG.myFonts) ? CFG.myFonts : [];
+    if (!list.length) return;
+    /* 只按 id 取字体那几条，绝不 dbAll('blobs')——那会把整架书的原文件
+       全读进内存（几十上百 MB），开机就卡一下。 */
+    for (var j = 0; j < list.length; j++) {
+      var id = list[j] && list[j].id;
+      if (!id) continue;
+      var rec = null;
+      try { rec = await dbGet('blobs', 'font:' + id); } catch (e) { rec = null; }
+      if (!rec || !rec.buf) continue;
+      try {
+        var fam = 'MYF-' + id;
+        var face = new FontFace(fam, rec.buf);
+        await face.load();
+        document.fonts.add(face);
+        MYF['my:' + id] = { family: fam, name: list[j].name || fam };
+      } catch (e) { /* 字体文件坏了就跳过，不影响其它书和字体 */ }
+    }
+    /* 选中的那款要是没恢复出来（换了设备、只导了设置），退回宋体 */
+    if (String(CFG.ff).indexOf('my:') === 0 && !MYF[CFG.ff]) CFG.ff = 'serif';
+  }
+  function pickFontFiles() {
+    var fi = $('fontFile');
+    if (!fi) { toast(T('这个版本不能导入字体')); return; }
+    fi.click();
+  }
+  async function importFonts(files) {
+    var fs = Array.prototype.slice.call(files || []);
+    if (!fs.length) return;
+    if (!Array.isArray(CFG.myFonts)) CFG.myFonts = [];
+    var ok = 0, bad = [];
+    for (var i = 0; i < fs.length; i++) {
+      var f = fs[i];
+      if (CFG.myFonts.length >= 6) { bad.push(f.name + T('（最多 6 款）')); continue; }
+      if (!/\.(ttf|otf|woff2?)$/i.test(f.name)) { bad.push(f.name + T('（只认 ttf / otf / woff）')); continue; }
+      if (f.size > 30 * 1048576) { bad.push(f.name + T('（超过 30 MB）')); continue; }
+      try {
+        var buf = await f.arrayBuffer();
+        var id = 'f' + Date.now().toString(36) + i;
+        var fam = 'MYF-' + id;
+        var face = new FontFace(fam, buf);
+        await face.load();
+        document.fonts.add(face);
+        var name = String(f.name).replace(/\.[^.]+$/, '').slice(0, 20) || T('我的字体');
+        MYF['my:' + id] = { family: fam, name: name };
+        await dbPut('blobs', { id: 'font:' + id, buf: buf, name: name });
+        CFG.myFonts.push({ id: id, name: name });
+        CFG.ff = 'my:' + id;                 // 导入完直接就换上，省一步
+        ok++;
+      } catch (e) { bad.push(f.name + T('（这个文件读不出来）')); }
+    }
+    saveCfg(); applyCfg();
+    refreshPanel();
+    if (ok && !bad.length) toast(T('已导入 {n} 款字体，正文已换过去', { n: ok }), 3200);
+    else if (ok) toast(T('导入 {n} 款；这几个没成：', { n: ok }) + bad.join('、'), 5200);
+    else toast(T('没能导入：') + bad.join('、'), 5200);
+  }
+  async function delFont(id) {
+    if (!id) return;
+    var m = MYF['my:' + id];
+    if (m) { try { document.fonts['delete'](m.family); } catch (e) { } }
+    delete MYF['my:' + id];
+    CFG.myFonts = (Array.isArray(CFG.myFonts) ? CFG.myFonts : []).filter(function (x) { return x.id !== id; });
+    if (CFG.ff === 'my:' + id) CFG.ff = 'serif';
+    saveCfg(); applyCfg();
+    try { await dbDel('blobs', 'font:' + id); } catch (e) { }
+    refreshPanel();
+    toast(T('已移除这个字体'));
+  }
+  /* 删字体 / 导字体之后刷新当前那张面板（排版面板有 fFs，设置页没有） */
+  function refreshPanel() {
+    var md = $('modal');
+    if (!md || !md.classList.contains('on')) return;
+    if ($('fFs')) showType(true); else showSettings();
   }
   /* 常用色板：kind = 'tx' 字色 / 'bg' 底色 */
   function swRow(kind) {
@@ -9056,6 +9543,16 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
     h += '<h3>' + T('版心') + '</h3>' +
       '<div class="row"><label>' + T('页宽') + '</label>' + rng('pagew', 380, 1100, 20, 'flex:1') + '<span id="fPw">' + CFG.pagew + 'px</span></div>' +
       '<div class="row"><label>' + T('页边距') + '</label>' + rng('padw', 10, 96, 2, 'flex:1') + '<span id="fPd">' + CFG.padw + 'px</span></div>';
+    /* 三件「细节」都在翻页/对齐的可见处生效，看不顺眼随手关掉，不影响别的设置 */
+    h += '<h3>' + T('细节') + '</h3>' +
+      '<div class="row"><label>' + T('章首信息') + '</label>' + seg('chMeta', [[1, T('开')], [0, T('关')]]) +
+      '<span class="kv">' + T('章名下面一行小字：本章多少字、大概读多久') + '</span></div>' +
+      '<div class="row"><label>' + T('标点挤压') + '</label>' + seg('punctTrim', [[1, T('开')], [0, T('关')]]) +
+      '<span class="kv">' + T('全角标点收紧、中西文之间留缝（新内核才生效），两端对齐不再把字距硬拉开') + '</span></div>' +
+      '<div class="row"><label>' + T('孤行控制') + '</label>' + seg('avoidWidow', [[1, T('开')], [0, T('关')]]) +
+      '<span class="kv">' + T('一页的页首页尾不留孤零零的一行，整段挪到下一栏') + '</span></div>' +
+      '<div class="row"><label>' + T('页码') + '</label>' + seg('pgFoot', [[1, T('开')], [0, T('关')]]) +
+      '<span class="kv">' + T('翻页时右下角显示「第几页 / 共几页」和本章还要读多久') + '</span></div>';
     h += '<h3>' + T('配色') + '</h3>' + th +
       '<div class="row clrRow"><label>' + T('自定义颜色') + '</label>' +
       '<span class="kv">' + T('底色') + '</span><input type="color" data-set="customBg" value="' + cbg + '">' +
@@ -9098,6 +9595,9 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
       if (k === 'autoPageSec') autoRetime();
     };
     mb.onclick = function (e) {
+      /* 「我的字体」上的 × 要先拦下来：它在按钮里面，不然会被当成「选这款字体」 */
+      var fdel = e.target.closest('[data-fontdel]');
+      if (fdel) { e.preventDefault(); delFont(fdel.getAttribute('data-fontdel')); return; }
       var thb = e.target.closest('[data-th]');
       if (thb) { setTheme(thb.getAttribute('data-th')); showType(true); return; }
       var f = e.target.closest('[data-font]');
@@ -9121,12 +9621,15 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
         var a = act.getAttribute('data-act');
         if (a === 'clr') { CFG.customBg = ''; CFG.customTx = ''; saveCfg(); applyCfg(); showType(true); return; }
         if (a === 'auto') { closeModal(); autoToggle(); return; }
+        if (a === 'fontAdd') { pickFontFiles(); return; }
         return;
       }
       var b = e.target.closest('button[data-set]'); if (!b) return;
       var k2 = b.getAttribute('data-set'), v2 = b.getAttribute('data-v');
       var tip = '';
       if (k2 === 'mode') CFG.modeTouched = 1;   // 同上：手动选过就一直听你的
+      /* data-v 从属性里来是字符串，"0" 也是真值：开关键必须先转成数字 */
+      if (TYPE_NUM[k2] === 'int') v2 = parseInt(v2, 10) || 0;
       if (k2 === 'lay' && (LAYN[v2] || 0) > 1 && CFG.mode !== 'page') {
         /* 多栏要配合翻页才有意义，点了就直接带过去，别让人以为没反应 */
         CFG.mode = 'page'; tip = T('多栏需配合翻页，已切到翻页模式');
@@ -9152,11 +9655,16 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
     };
     if (withFiles) {
       var bl = await dbAll('blobs') || [];
-      bl.forEach(function (r) { data.blobs[r.id] = b64(r.buf); });
+      /* 自己导入的字体也一起带走（换设备不用重装），但不计入「N 本书文件」 */
+      data.files = 0;
+      bl.forEach(function (r) {
+        data.blobs[r.id] = b64(r.buf);
+        if (!/^font:/.test(String(r.id))) data.files++;
+      });
     }
     var n = new Date(), d = n.getFullYear() + String(n.getMonth() + 1).padStart(2, '0') + String(n.getDate()).padStart(2, '0');
     download('MoYin-backup-' + d + '.json', JSON.stringify(data));
-    toast(T('备份已导出') + (withFiles ? T('（含 {n} 本书文件）', { n: Object.keys(data.blobs).length }) : T('（仅进度与设置）')));
+    toast(T('备份已导出') + (withFiles ? T('（含 {n} 本书文件）', { n: data.files || 0 }) : T('（仅进度与设置）')));
   }
   function askExport() {
     showModal(T('导出备份'), '<p>' + T('把进度、书签、设置导出成一个 JSON 文件。') + '</p>' +
@@ -9468,6 +9976,13 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
       e.target.value = '';
       if (fs.length) importFiles(fs);
     };
+    /* 自己导入的字体：选完就装，装完面板自动刷新（iOS 也认 addEventListener 这一套） */
+    var ffIn = $('fontFile');
+    if (ffIn) ffIn.addEventListener('change', function (e) {
+      var fs = Array.prototype.slice.call(e.target.files || []);
+      e.target.value = '';
+      if (fs.length) importFonts(fs);
+    });
     $('btnLang').onclick = function () { setLang(CFG.lang === 'en' ? 'zh' : 'en'); };
     $('btnShelves').onclick = showShelves;
     $('btnNotes').onclick = function () { openSide('note'); };
@@ -9872,6 +10387,8 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
         toast(T('当前浏览器没有中文自然语音；装一次免费离线语音包即可听到接近真人的朗读'), 6500);
     }, 2400);
     try { BOOKS = (await dbAll('books')) || []; } catch (e) { BOOKS = []; toast(T('本机存储不可用，书籍将无法保存'), 5000); }
+    /* 自己导入的字体得在书架出来之前装好，否则选中的那款会闪一下宋体 */
+    try { await loadMyFonts(); applyCfg(); } catch (e) { }
     renderShelf();
     /* 老书补指纹、开了同步就去拉一次云端进度。都排在书架出来之后，不挡首屏 */
     setTimeout(function () { ensureKeys(true); }, 2000);
@@ -9890,6 +10407,11 @@ if (typeof window !== 'undefined') window.MYZip = MYZip;
         return false;
       },
       parseBook: parseBook, openBook: openBook, renderChapter: renderChapter, importFiles: importFiles,
+      tidySay: tidySay, importFonts: importFonts, pgFixOrphans: pgFixOrphans, get PG() { return PG; },
+      /* 逐词跟随的自检口：headless 验收要走真实路径（hlChunkStart → hlPaint），
+         不能只测 hlW 这种纯函数，否则「开关一开就报错」这种问题测不出来 */
+      get HL() { return HL; }, hlChunkStart: hlChunkStart, hlPaint: hlPaint, hlRun: hlRun,
+      hlClear: hlClear, hlTokens: hlTokens, hlOK: hlOK,
       importFolder: importFolder, openSide: openSide, closeSide: closeSide,
       importBuffer: async function (buf, name, ext) {
         var e0 = ext || readExt(name) || sniffExt(buf);

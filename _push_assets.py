@@ -22,9 +22,9 @@ import sys
 import time
 
 REPO = 'podcatcher962/moyin-reader'
-TOKEN_FILE = r'D:\Desktop\send-to-mainpc\podcatcher962-token.txt'
+TOKEN_FILE = os.path.join(os.path.expanduser('~'), '.gh_token')
 API = 'https://api.github.com'
-VER = '1.14.40'
+VER = '1.14.42'
 
 # --all 时传的全套（改版本号时一起改）
 ALL = [

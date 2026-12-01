@@ -5,6 +5,34 @@
 
 ---
 
+## 0. 本机已做完、但**没发布**的 1.14.42（下次大改就在这个基础上往上加）
+
+**状态**：代码、四平台产物、自检都齐了，**线上最新仍是 1.14.41**。
+用户 2026-12-01 决定：这一版改动份量不够，暂不推；下次有像样的改动时，以 1.14.42 为底再发。
+
+**已有的七项**（都在 `app.js` / `shell.html` / `i18n.js` 里，默认全开、都能关）
+1. 导入自己的字体（IndexedDB `blobs` 表，键 `font:<id>`，`FontFace` 注册；备份含书文件时一起带走）
+2. 章首信息「本章 N 字 · 约 N 分钟」（配置项 `chMeta`）
+3. 翻页页码「第 X / Y 页 · 本章还剩 N 分钟」（`pgFoot`）
+4. 孤行寡行控制（`avoidWidow` + `pgFixOrphans()`，判据：跨栏段首片 ≤2 行或末片 1 行且整段 ≤12 行）
+5. 标点挤压（`punctTrim`，`text-spacing-trim` + `line-break: strict`，老内核忽略）
+6. 朗读前清符号（`spkClean`：剔装饰符、省略号破折号收成一个停顿、重复标点归一）
+7. 朗读条「读完本章停」（`SPK.stopAtChEnd`）
+8. **朗读逐词跟随**（`wordHL`，2026-12-01 晚加）：`hlChunkStart()/hlPaint()/hlRun()`，
+   按「已念份额」推词位置，`Intl.Segmenter` 分词，CSS Custom Highlight API 画 Range
+   （不动 DOM，划线批注不会被拆）；验收 `_check_word.js` 17 项
+
+**下次接着做时注意**
+- 版本号已经是 1.14.42，`_push_assets.py` 的 `VER` 也同步成 1.14.42；**再发版就要往上加号**
+  （1.14.43 或直接 1.15.0），改号要跑 `_bump.py`，并把 `_push_assets.py` 里的旧号一起替换。
+- 验收脚本 `_check_11442.js`（Edge headless / CDP）16 项，随时可复跑，别删。
+- 孤行判定在**宽屏小字号**下不触发（段落不跨栏），验的时候要把窗口压到 1000×330。
+- 排版开关要同时改三处：`CFG` 默认值、`TYPE_KEYS`、`TYPE_NUM`，少一处就是「点了没反应」。
+- 打包：`build.py` → `_pkg_win/build_exe.py` → `_pkg_apk/build_apk.py`，APK 必须带
+  `MOYIN_SHERPA=<工具盘>/_tools/sherpa_android`（注意工具目录名是 Workbuddy，不是 Workuddy）。
+
+---
+
 ## 1. PDF 支持（方案 A：只抽文字，能听能看）
 
 **状态**：已定方案，暂缓实施。1.14.21 起 PDF 在导入时静默放过（不报错、不提示"不支持"）。

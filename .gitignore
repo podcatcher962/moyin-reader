@@ -136,3 +136,20 @@ _rel_upload.py
 _shot*.png
 
 _shot*.py
+
+# ---- 一次性宣传脚本（含本机路径，不入库；已在库里的历史脚本保持原样） ----
+promo/_*.py
+promo/make_cover_*.py
+promo/make_video_*.py
+promo/make_mask_imgs.py
+promo/make_video5.py
+promo/make_video6.py
+promo/_tmp_lab/
+promo/nm-*.png
+promo/封面-*.png
+promo/文案-*.md*
+
+# ---- 内部合规与上游沟通文档（讨论第三方许可风险，绝不进公开仓库） ----
+上游询问-issue草稿.md
+合规审查-声线与内容-*.md
+声线许可-核查与处置-*.md

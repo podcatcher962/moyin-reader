@@ -156,8 +156,18 @@ html[data-mode] #page p,html[data-mode] #page .rdp{margin:0 0 var(--ps);text-ali
 #page a{color:var(--acc);cursor:pointer;text-decoration:underline}
 #page .rdp{border-left:3px solid transparent;margin-left:-15px;padding-left:12px;border-radius:3px}
 #page .rdp.speaking{background:rgba(74,158,255,.15);border-left-color:var(--acc)}
+/* 朗读逐词跟随：CSS Custom Highlight API，只画 Range 不动 DOM。
+   不动 DOM 是硬要求——划线、批注都是包在正文里的真元素，插 span 会把它们拆坏。
+   老内核不认 ::highlight 就只剩上面那条整段发蓝，不至于出错。 */
+::highlight(spk-word){background-color:rgba(96,160,255,.44);color:inherit}
+html[data-theme="light"] ::highlight(spk-word),
+html[data-theme="sepia"] ::highlight(spk-word),
+html[data-theme="green"] ::highlight(spk-word){background-color:rgba(24,108,196,.30)}
+html[data-theme="black"] ::highlight(spk-word){background-color:rgba(90,169,255,.48)}
 #page .rdp.hit{background:rgba(232,163,61,.28)}
 #chTitle{font-size:1.35em;font-weight:700;margin:0 0 1.1em;padding-bottom:.5em;border-bottom:1px solid var(--line);font-family:var(--ff)}
+/* 章首小字：本章字数 / 大概读多久（可在「排版 · 细节」里关掉） */
+#chMeta{color:var(--paperTx2);font-size:.76em;letter-spacing:.03em;margin:-.75em 0 1.5em;font-family:var(--ff)}
 #chEnd{text-align:center;padding:26px 0 8px;color:var(--paperTx2);font-size:.85em}
 /* 书自带、与顶栏标题重复的那行标题 */
 #page .dupH{display:none}
@@ -323,6 +333,25 @@ html[data-mode] #page{margin:0 auto;padding:34px var(--padx) 70px;
 html[data-mode="page"] #page{padding:24px var(--padx) calc(24px + .9em)}
 @keyframes pgFade{from{opacity:.30}to{opacity:1}}
 html[data-mode="page"] #chEnd{break-inside:avoid}
+/* ---------- 排版细节（1.14.42） ---------- */
+/* 标点挤压：全角标点两侧不再各留半字空白，两端对齐时行内字距不会被硬拉开；
+   中西文之间自动留出一点缝，混排段落不再「贴着走」。老内核不认识这两条属性，
+   直接忽略，排版退回原样，不会出错。 */
+html[data-punctrim="1"] #page{text-spacing-trim:trim-start;text-autospace:normal;line-break:strict}
+/* 孤行 / 寡行：分页后由 JS 给「只带一行过栏」的段落打 rd-keep，整段挪到下一栏，
+   页首不留孤零零一行、页尾不甩出一行。 */
+html[data-mode="page"] #page .rd-keep{break-inside:avoid}
+/* 页脚：翻页模式右下角一行小字「第 3 / 12 页 · 本章剩 4 分钟」 */
+#pgFoot{position:absolute;right:14px;bottom:4px;z-index:6;pointer-events:none;
+  color:var(--paperTx2);font-size:.72em;letter-spacing:.02em;opacity:.75;display:none;
+  font-variant-numeric:tabular-nums;white-space:nowrap}
+html[data-mode="page"][data-pgfoot="1"] #pgFoot{display:block}
+html[data-mode="page"][data-pgfoot="1"] #page{padding-bottom:calc(30px + 1em)}
+/* 排版面板里的「我的字体」：右上角一个小 ×，点掉即卸载 */
+.ffGrid button.myf{position:relative;padding-right:20px}
+.ffGrid button.myf i{position:absolute;right:4px;top:2px;font-style:normal;font-size:.85em;
+  opacity:.45;padding:0 2px;line-height:1.2}
+.ffGrid button.myf i:hover{opacity:1;color:var(--bad)}
 /* ---------- 图片层 PDF（扫描件）：一页一张 canvas ---------- */
 #page .pdfpg{margin:0 auto;max-width:100%;text-align:center}
 #page .pdfpg .pdfc{display:block;width:100%;height:auto;margin:0 auto;
@@ -479,6 +508,7 @@ body.imm #clockFloat{display:block}
       </div>
       <input type="file" id="fileInput" multiple accept=".txt,.epub,.pdf,.docx,.mobi,.azw3,.azw,.prc,.text,.zip,.rar,.7z,.TXT,.EPUB,.PDF,.DOCX,.MOBI,.AZW3,.ZIP,.RAR,.7Z,text/plain,application/epub+zip,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/zip,application/x-zip-compressed,application/x-rar-compressed,application/x-7z-compressed" hidden>
       <input type="file" id="dirInput" webkitdirectory directory multiple hidden>
+      <input type="file" id="fontFile" multiple accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2" hidden>
     </header>
     <div id="shelfBar"></div>
     <div id="selBar" hidden>
@@ -548,6 +578,7 @@ body.imm #clockFloat{display:block}
         <article id="page"></article>
         <div id="pgHintL"></div>
         <div id="pgHintR"></div>
+        <div id="pgFoot"></div>
       </div>
     </div>
     <div class="speakbar" id="speakBar">
@@ -564,7 +595,7 @@ body.imm #clockFloat{display:block}
       <span class="hint spRateLabel" data-i18n="语速">语速</span><input type="range" id="spRate" min="0.5" max="2" step="0.1" value="1" style="width:110px">
       <span id="spRateTx" class="hint">1.0×</span>
       <select id="spTimer" title="朗读定时">
-        <option value="0" data-i18n="不定时">不定时</option><option value="10" data-i18n="10 分钟">10 分钟</option>
+        <option value="0" data-i18n="不定时">不定时</option><option value="-1" data-i18n="读完本章停">读完本章停</option><option value="10" data-i18n="10 分钟">10 分钟</option>
         <option value="20" data-i18n="20 分钟">20 分钟</option><option value="30" data-i18n="30 分钟">30 分钟</option>
         <option value="60" data-i18n="60 分钟">60 分钟</option>
       </select>
